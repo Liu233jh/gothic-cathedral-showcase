@@ -81,8 +81,8 @@
 <div class="hint" id="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
 
 <div class="bar">
-  <button id="b-close" class="on">特写</button>
-  <button id="b-half">半身</button>
+  <button id="b-close" class="on">近景</button>
+  <button id="b-half">全身</button>
   <button id="b-wide">全景</button>
   <div class="sep"></div>
   <button id="b-auto">自动旋转</button>
@@ -129,7 +129,7 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0a0e15, 0.0016);
 
 const camera = new THREE.PerspectiveCamera(34, innerWidth/innerHeight, 0.1, 900);
-camera.position.set(-45.90, 1.28, 1.10);
+camera.position.set(-46.40, 1.90, 2.40);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -137,7 +137,7 @@ controls.dampingFactor = 0.075;
 controls.minDistance = 1.4;
 controls.maxDistance = 400;
 controls.maxPolarAngle = Math.PI * 0.58;   // 允许略带仰视的自由环视
-controls.target.set(-41.90, 1.62, 0.0);
+controls.target.set(-42.00, 1.55, 0.0);
 controls.update();
 
 /* ---------------- 天空背景 ---------------- */
@@ -175,8 +175,8 @@ key.shadow.camera.near = 1;
 key.shadow.camera.far = 160;
 key.shadow.camera.left = -46; key.shadow.camera.right = 46;
 key.shadow.camera.top = 70;   key.shadow.camera.bottom = -16;
-key.shadow.bias = -0.0006;
-key.shadow.normalBias = 0.035;
+key.shadow.bias = -0.0008;
+key.shadow.normalBias = 0.06;
 scene.add(key);
 
 const rim = new THREE.DirectionalLight(0x86a8ff, 1.15);
@@ -187,12 +187,14 @@ const fill = new THREE.DirectionalLight(0xc9d6ff, 0.45);
 fill.position.set(20, 8, 30);
 scene.add(fill);
 
-// 人物补光：抬高、拉远、降低强度，避免在额头/鼻梁打出硬高光块
-const spot = new THREE.SpotLight(0xffe9c9, 14, 18, Math.PI*0.22, 0.85, 1.4);
-spot.position.set(-40.2, 4.6, 3.4);
-spot.target.position.set(-42.0, 1.1, 0.0);
-spot.castShadow = false;
-scene.add(spot); scene.add(spot.target);
+// 人物补光：两人各一盏，抬高、拉远、加大衰减距离，避免额头/鼻梁出现硬高光块
+[-0.62, 0.62].forEach(z=>{
+  const sp = new THREE.SpotLight(0xffe9c9, 13, 22, Math.PI*0.26, 0.9, 1.5);
+  sp.position.set(-39.8, 5.0, z + 3.0);
+  sp.target.position.set(-42.0, 1.05, z);
+  sp.castShadow = false;
+  scene.add(sp); scene.add(sp.target);
+});
 
 // 立面洗墙光，让西立面浮雕细节浮出来
 const wash = new THREE.SpotLight(0xfff2e0, 320, 60, Math.PI*0.28, 0.85, 1.1);
@@ -204,7 +206,7 @@ scene.add(wash); scene.add(wash.target);
 const groundMat = new THREE.MeshStandardMaterial({ color:0x0e1116, roughness:0.75, metalness:0.1 });
 const ground = new THREE.Mesh(new THREE.CircleGeometry(220, 96), groundMat);
 ground.rotation.x = -Math.PI/2;
-ground.position.y = -0.02;
+ground.position.y = -0.55;   // 沉到广场底板(-0.355)之下，避免与广场顶面形成近共面深度打架
 ground.receiveShadow = true;
 scene.add(ground);
 
@@ -217,13 +219,14 @@ plaza.position.set(2, -0.18, 0);
 plaza.receiveShadow = true;
 scene.add(plaza);
 
-// 展示台
-const disc = new THREE.Mesh(
-  new THREE.CylinderGeometry(1.12, 1.15, 0.05, 96),
-  new THREE.MeshStandardMaterial({ color:0x24272c, roughness:0.28, metalness:0.85 })
-);
-disc.position.set(-42.0, 0.02, 0.0);
-disc.receiveShadow = true; disc.castShadow = true;
+// 展示台（两人各一块）
+// 台面要完全脱离广场平面：广场顶面 y = -0.005，圆盘底面放到 +0.015，避免共面深度打架
+const DISC_TOP = 0.075;
+const discMat = new THREE.MeshStandardMaterial({ color:0x1b1e22, roughness:0.62, metalness:0.18 });
+const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.81, 0.175, 96), discMat);
+disc.scale.set(1, 1, 1.35);                 // 拉成椭圆台，两人共用一块
+disc.position.set(-42.0, DISC_TOP - 0.0875, 0.0);   // 底面 -0.10，深埋进广场，不留薄片缝隙
+disc.receiveShadow = true; disc.castShadow = false; // 薄台面自投影会产生 acne 闪烁，直接关掉
 scene.add(disc);
 
 /* ---------------- 载入 ---------------- */
@@ -271,75 +274,99 @@ loader.load('./assets/cathedral_web.glb',
 
 /* 人物 */
 const CHAR_TARGET_HEIGHT = 1.78;
-let charRoot = null;
+const chars = [];
 
-// 皮肤的 roughnessMap 在某些区域接近 0（镜面），环境板一反射就在额头形成白块；
-// 关掉这张图、给一个温和的恒定粗糙度，皮肤仍有油光但没有硬高光斑。
-function fixSkinGloss(mat){
-  const n = mat.name || '';
-  if (/^6_4-(head|skin)/.test(n)){
-    mat.roughnessMap = null;
-    mat.roughness = 0.62;
+// 材质统一调校：
+//  - 皮肤/头部：roughnessMap 有区域接近 0（镜面），环境板一反射就在额头打白块 → 关图、给恒定粗糙度
+//  - 头发：金属度贴图 + 低粗糙度会让头发整片吃环境光泛白 → 抬粗糙度、压金属度、压环境强度
+function tuneMaterial(mat){
+  const n = (mat.name || '').toLowerCase();
+  mat.envMapIntensity = 0.6;
+  if (/eyes|iris|wet|refl|env/.test(n)){
     mat.envMapIntensity = 0.55;
+    return;
+  }
+  if (/hair|brow|lash/.test(n)){
+    mat.roughnessMap = null; mat.metalnessMap = null;
+    mat.roughness = 0.70; mat.metalness = 0.0;
+    mat.envMapIntensity = 0.25;
+    if ('specularIntensity' in mat) mat.specularIntensity = 0.15;
     mat.needsUpdate = true;
-  } else {
-    mat.envMapIntensity = 0.7;
+    return;
+  }
+  if (/head|skin|face|mouth/.test(n)){
+    mat.roughnessMap = null; mat.metalnessMap = null;
+    mat.roughness = 0.62; mat.metalness = 0.0;
+    mat.envMapIntensity = 0.48;
+    if ('specularIntensity' in mat) mat.specularIntensity = 0.35;
+    mat.needsUpdate = true;
+    return;
   }
 }
 
-function placeChar(root){
-  const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
-  const k = CHAR_TARGET_HEIGHT / size.y;
-  root.scale.setScalar(k);
-  root.rotation.y = -Math.PI/2;   // 背向教堂西立面、面向相机
-  root.updateMatrixWorld(true);
-  const bb = new THREE.Box3().setFromObject(root);
-  const ctr = bb.getCenter(new THREE.Vector3());
-  // 用世界包围盒把「脚底中心」精确对齐到展台中心
-  root.position.set(-42.0 - ctr.x, 0.055 - bb.min.y, 0.0 - ctr.z);
+function placeChar(root, { x, z, rotY }){
   root.traverse(o=>{
     if (o.isMesh){
       o.castShadow = true; o.receiveShadow = true;
       o.frustumCulled = false;
       if (o.material){
-        fixSkinGloss(o.material);
+        tuneMaterial(o.material);
         if (o.material.map) o.material.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
       }
     }
   });
+  const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
+  root.scale.setScalar(CHAR_TARGET_HEIGHT / size.y);
+  root.rotation.y = rotY;
+  root.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(root);
+  const ctr = bb.getCenter(new THREE.Vector3());
+  // 用世界包围盒把「脚底中心」精确对齐到展台中心
+  root.position.set(x - ctr.x, DISC_TOP - bb.min.y, z - ctr.z);
+  root.userData.height = bb.max.y - bb.min.y;
   return root;
 }
 
-function reportChar(root){
+function reportChars(){
   let tris = 0; const tex = new Set();
-  root.traverse(o=>{
+  chars.forEach(root=>root.traverse(o=>{
     if (o.isMesh && o.geometry){
       const g = o.geometry;
       tris += g.index ? g.index.count/3 : (g.attributes.position ? g.attributes.position.count/3 : 0);
       const m = o.material;
       if (m) [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap].forEach(t=>{ if (t) tex.add(t.uuid); });
     }
-  });
+  }));
   document.getElementById('s-ctri').textContent = Math.round(tris).toLocaleString();
   document.getElementById('s-tex').textContent = tex.size + ' 张';
 }
 
-loader.load('./assets/ada_1k.glb',
-  gltf => {
-    charRoot = placeChar(gltf.scene);
-    scene.add(charRoot);
-    reportChar(charRoot);
-    charLoaded = true; progress(1); readyCheck();
-  },
-  xhr => { if (xhr.total) progress(0.45 + 0.55 * xhr.loaded/xhr.total); },
-  err => { console.error(err); ltxt.textContent = '人物模型载入失败'; }
-);
+const CHAR_LIST = [
+  { url:'./assets/ada_1k.glb',  x:-42.0, z:-0.62, rotY:-Math.PI/2, base:0.45, span:0.25 },
+  { url:'./assets/leon_1k.glb', x:-42.0, z: 0.62, rotY:-Math.PI/2, base:0.70, span:0.30 }
+];
+let charDone = 0;
+CHAR_LIST.forEach(cfg=>{
+  loader.load(cfg.url,
+    gltf => {
+      const root = placeChar(gltf.scene, cfg);
+      scene.add(root);
+      chars.push(root);
+      charDone++;
+      reportChars();
+      charLoaded = charDone === CHAR_LIST.length;
+      progress(cfg.base + cfg.span); readyCheck();
+    },
+    xhr => { if (xhr.total) progress(cfg.base + cfg.span * xhr.loaded/xhr.total); },
+    err => { console.error(cfg.url, err); ltxt.textContent = '人物模型载入失败'; }
+  );
+});
 
 /* ---------------- 视角 ---------------- */
 const presets = {
   // center: 取景中心；fitW/fitH: 需要框进画面的世界尺寸；dir: 相机相对中心的朝向
-  close: { center:[-42.00, 1.50, 0.00], fitW:0.95, fitH:0.80, dir:[-0.90, 0.10, 0.42] },
-  half:  { center:[-42.00, 1.02, 0.00], fitW:1.50, fitH:2.00, dir:[-0.85, 0.24, 0.47] },
+  close: { center:[-42.00, 1.16, 0.00], fitW:2.32, fitH:1.60, dir:[-0.985, 0.12, 0.03] },
+  half:  { center:[-42.00, 2.30, 0.00], fitW:3.10, fitH:3.00, dir:[-0.94, 0.22, 0.26] },
   wide:  { center:[  8.00, 20.0, -3.00], fitW:72.0, fitH:58.0, dir:[-0.62, 0.20, 0.76] }
 };
 function fitDistance(p){
