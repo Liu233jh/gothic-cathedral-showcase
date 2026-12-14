@@ -257,7 +257,7 @@ const JSD = n => 'https://cdn.jsdelivr.net/gh/Liu233jh/gothic-cathedral-showcase
 
 // 用 fetch + AbortController 抓二进制：首字节超时、中途卡死超时、总超时，任何一个触发就换源
 function fetchGLB(url, onProgress, opt){
-  const { firstByte = 5000, stall = 10000, total = 90000 } = opt || {};
+  const { firstByte = 15000, stall = 15000, total = 180000 } = opt || {};
   return new Promise((resolve, reject) => {
     const ctl = new AbortController();
     let tAll = null, tStall = null, done = false;
@@ -289,10 +289,12 @@ function fetchGLB(url, onProgress, opt){
 }
 
 function loadModel(sources, onProgress, onLoad, onFail){
+  // 每条源走两轮：第一轮全都失败才判失败，避免慢网络下把能用的源掐了
+  const list = sources.concat(sources);
   let i = 0;
-  const next = () => { i++; if (i < sources.length) go(); else if (onFail) onFail(); };
+  const next = () => { i++; if (i < list.length) go(); else if (onFail) onFail(); };
   const go = () => {
-    const url = sources[i];
+    const url = list[i];
     fetchGLB(url, onProgress).then(buf => {
       try {
         loader.parse(buf, '', g => onLoad(g, url), e => { console.warn('[src] parse fail', url); next(); });
