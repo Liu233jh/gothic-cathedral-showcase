@@ -250,8 +250,64 @@ function readyCheck(){
   }
 }
 
+/* ---------------- 多源加载：豆包CDN 优先，卡住/失败自动换源 ---------------- */
+const PAGES_ASSETS = 'https://liu233jh.github.io/gothic-cathedral-showcase/assets/';
+const JSD = n => 'https://cdn.jsdelivr.net/gh/Liu233jh/gothic-cathedral-showcase@main/assets/' + n;
+
+// 用 fetch + AbortController 抓二进制：首字节超时、中途卡死超时、总超时，任何一个触发就换源
+function fetchGLB(url, onProgress, opt){
+  const { firstByte = 5000, stall = 10000, total = 90000 } = opt || {};
+  return new Promise((resolve, reject) => {
+    const ctl = new AbortController();
+    let tAll = null, tStall = null, done = false;
+    const stop = () => { clearTimeout(tAll); clearTimeout(tStall); };
+    const fail = msg => { if (done) return; done = true; stop(); try { ctl.abort(); } catch(e){} reject(new Error(msg)); };
+    const arm = ms => { clearTimeout(tStall); tStall = setTimeout(() => fail('stall ' + ms + 'ms'), ms); };
+    tAll = setTimeout(() => fail('total timeout'), total);
+    arm(firstByte);
+    fetch(url, { signal: ctl.signal }).then(async r => {
+      if (!r.ok) return fail('HTTP ' + r.status);
+      const len = +(r.headers.get('content-length') || 0);
+      if (!r.body) return fail('no body');
+      const reader = r.body.getReader();
+      const chunks = []; let got = 0;
+      arm(stall);
+      for (;;) {
+        const { done: d, value } = await reader.read();
+        if (d) break;
+        chunks.push(value); got += value.length; arm(stall);
+        if (len && onProgress) onProgress(Math.min(1, got / len));
+      }
+      if (done) return;
+      done = true; stop();
+      const buf = new Uint8Array(got); let off = 0;
+      for (const c of chunks) { buf.set(c, off); off += c.length; }
+      resolve(buf.buffer);
+    }).catch(e => fail(e && e.name === 'AbortError' ? 'aborted' : String(e && e.message)));
+  });
+}
+
+function loadModel(sources, onProgress, onLoad, onFail){
+  let i = 0;
+  const next = () => { i++; if (i < sources.length) go(); else if (onFail) onFail(); };
+  const go = () => {
+    const url = sources[i];
+    fetchGLB(url, onProgress).then(buf => {
+      try {
+        loader.parse(buf, '', g => onLoad(g, url), e => { console.warn('[src] parse fail', url); next(); });
+      } catch(e){ console.warn('[src] parse throw', url); next(); }
+    }).catch(e => { console.warn('[src] fail:', e.message, '→', url); next(); });
+  };
+  go();
+}
+
 /* 教堂 */
-loader.load('https://aka.doubaocdn.com/s/KbXDLY8UVg',
+loadModel([
+    'https://aka.doubaocdn.com/s/KbXDLY8UVg',
+    PAGES_ASSETS + 'cathedral_web.glb',
+    JSD('cathedral_web.glb')
+  ],
+  f => progress(0.45 * f),
   gltf => {
     const root = gltf.scene;
     let tris = 0;
@@ -268,8 +324,7 @@ loader.load('https://aka.doubaocdn.com/s/KbXDLY8UVg',
     document.getElementById('s-tri').textContent = Math.round(tris).toLocaleString();
     cathedralLoaded = true; progress(0.45); readyCheck();
   },
-  xhr => { if (xhr.total) progress(0.45 * xhr.loaded/xhr.total); },
-  err => { console.error(err); ltxt.textContent = '教堂模型载入失败'; }
+  () => { ltxt.textContent = '教堂模型载入失败'; }
 );
 
 /* 人物 */
@@ -342,12 +397,13 @@ function reportChars(){
 }
 
 const CHAR_LIST = [
-  { url:'https://aka.doubaocdn.com/s/7BwELKwP7L',  x:-42.0, z:-0.62, rotY:-Math.PI/2, base:0.45, span:0.25 },
-  { url:'https://aka.doubaocdn.com/s/e1sNGQACwN', x:-42.0, z: 0.62, rotY:-Math.PI/2, base:0.70, span:0.30 }
+  { urls:['https://aka.doubaocdn.com/s/7BwELKwP7L',  PAGES_ASSETS + 'ada_1k.glb',  JSD('ada_1k.glb')],  x:-42.0, z:-0.62, rotY:-Math.PI/2, base:0.45, span:0.25 },
+  { urls:['https://aka.doubaocdn.com/s/e1sNGQACwN', PAGES_ASSETS + 'leon_1k.glb', JSD('leon_1k.glb')], x:-42.0, z: 0.62, rotY:-Math.PI/2, base:0.70, span:0.30 }
 ];
 let charDone = 0;
 CHAR_LIST.forEach(cfg=>{
-  loader.load(cfg.url,
+  loadModel(cfg.urls,
+    f => progress(cfg.base + cfg.span * f),
     gltf => {
       const root = placeChar(gltf.scene, cfg);
       scene.add(root);
@@ -357,8 +413,7 @@ CHAR_LIST.forEach(cfg=>{
       charLoaded = charDone === CHAR_LIST.length;
       progress(cfg.base + cfg.span); readyCheck();
     },
-    xhr => { if (xhr.total) progress(cfg.base + cfg.span * xhr.loaded/xhr.total); },
-    err => { console.error(cfg.url, err); ltxt.textContent = '人物模型载入失败'; }
+    () => { charDone++; charLoaded = charDone === CHAR_LIST.length; readyCheck(); toast('人物模型载入失败'); }
   );
 });
 
