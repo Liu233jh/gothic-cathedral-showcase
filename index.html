@@ -251,7 +251,7 @@ function readyCheck(){
 }
 
 /* 教堂 */
-loader.load('./assets/cathedral_web.glb',
+loader.load('https://aka.doubaocdn.com/s/KbXDLY8UVg',
   gltf => {
     const root = gltf.scene;
     let tris = 0;
@@ -342,8 +342,8 @@ function reportChars(){
 }
 
 const CHAR_LIST = [
-  { url:'./assets/ada_1k.glb',  x:-42.0, z:-0.62, rotY:-Math.PI/2, base:0.45, span:0.25 },
-  { url:'./assets/leon_1k.glb', x:-42.0, z: 0.62, rotY:-Math.PI/2, base:0.70, span:0.30 }
+  { url:'https://aka.doubaocdn.com/s/7BwELKwP7L',  x:-42.0, z:-0.62, rotY:-Math.PI/2, base:0.45, span:0.25 },
+  { url:'https://aka.doubaocdn.com/s/e1sNGQACwN', x:-42.0, z: 0.62, rotY:-Math.PI/2, base:0.70, span:0.30 }
 ];
 let charDone = 0;
 CHAR_LIST.forEach(cfg=>{
