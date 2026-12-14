@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>哥特教堂 · 人物展厅</title>
+<style>
+  :root{
+    --ink:#e8ecf3; --dim:#8f9bb0; --line:rgba(255,255,255,.12);
+    --glass:rgba(14,18,26,.62); --accent:#c8a86a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;background:#070a0f;color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif;
+    overflow:hidden}
+  #app{position:fixed;inset:0}
+  canvas{display:block;width:100%;height:100%;outline:none}
+
+  .vignette{position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 45%,rgba(0,0,0,.55) 100%)}
+
+  header{position:fixed;left:24px;top:22px;pointer-events:none;z-index:5}
+  h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.16em;color:#f2f4f8}
+  header .sub{margin-top:6px;font-size:11.5px;letter-spacing:.08em;color:var(--dim)}
+
+  #stats{position:fixed;right:24px;top:22px;z-index:5;text-align:right;
+    font-size:11px;line-height:1.9;color:var(--dim);letter-spacing:.04em}
+  #stats b{color:#dfe5ef;font-weight:500}
+
+  .bar{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:6;
+    display:flex;gap:6px;padding:7px;border-radius:999px;background:var(--glass);
+    border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    box-shadow:0 10px 40px rgba(0,0,0,.45)}
+  .bar button{appearance:none;border:0;background:transparent;color:#c6cede;
+    font-size:12.5px;letter-spacing:.06em;padding:9px 15px;border-radius:999px;cursor:pointer;
+    font-family:inherit;transition:.22s ease;white-space:nowrap}
+  .bar button:hover{color:#fff;background:rgba(255,255,255,.07)}
+  .bar button.on{color:#12161d;background:linear-gradient(180deg,#e6d3a8,#c8a86a);font-weight:600}
+  .sep{width:1px;background:var(--line);margin:5px 4px}
+
+  .hint{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:5;
+    font-size:11px;color:#6e7a8e;letter-spacing:.08em;pointer-events:none;transition:opacity .8s}
+
+  #loader{position:fixed;inset:0;z-index:20;background:#070a0f;display:flex;
+    flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .7s}
+  #loader.hide{opacity:0;pointer-events:none}
+  .ring{width:52px;height:52px;border-radius:50%;border:1.5px solid rgba(255,255,255,.12);
+    border-top-color:var(--accent);animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #ltxt{font-size:12px;letter-spacing:.18em;color:var(--dim)}
+  #pbar{width:190px;height:2px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden}
+  #pfill{height:100%;width:0;background:linear-gradient(90deg,#8d7444,var(--accent));transition:width .25s}
+
+  .toast{position:fixed;left:50%;top:24px;transform:translateX(-50%) translateY(-16px);z-index:30;
+    background:var(--glass);border:1px solid var(--line);border-radius:10px;padding:9px 16px;
+    font-size:12px;color:#dbe2ee;opacity:0;transition:.35s;backdrop-filter:blur(12px)}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  @media (max-width:680px){
+    header{left:16px;top:16px} h1{font-size:13px} #stats{display:none}
+    .bar{bottom:18px;gap:2px;padding:5px} .bar button{padding:8px 11px;font-size:11.5px}
+    .hint{bottom:82px;font-size:10px}
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="vignette"></div>
+
+<header>
+  <h1>GOTHIC CATHEDRAL</h1>
+  <div class="sub">程序化教堂 × 人物模型 · 可自由环视</div>
+  <div class="sub" style="margin-top:8px;display:inline-block;background:rgba(10,14,22,.62);color:#cfd7e4;padding:4px 10px;border-radius:6px;font-size:11px">豆包 CDN 预览版 · 1K 贴图（2K 请用 Pages 版）</div>
+</header>
+
+<div id="stats">
+  <div>教堂三角面 <b id="s-tri">—</b></div>
+  <div>人物三角面 <b id="s-ctri">—</b></div>
+  <div>贴图 <b id="s-tex">—</b></div>
+</div>
+
+<div class="hint" id="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
+
+<div class="bar">
+  <button id="b-close" class="on">特写</button>
+  <button id="b-half">半身</button>
+  <button id="b-wide">全景</button>
+  <div class="sep"></div>
+  <button id="b-q">高清 2K</button>
+  <button id="b-pose">换姿势</button>
+  <div class="sep"></div>
+  <button id="b-auto">自动旋转</button>
+</div>
+
+<div id="loader">
+  <div class="ring"></div>
+  <div id="ltxt">正在载入场景</div>
+  <div id="pbar"><div id="pfill"></div></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+/* ---------------- 基础 ---------------- */
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a0e15, 0.0045);
+
+const camera = new THREE.PerspectiveCamera(34, innerWidth/innerHeight, 0.05, 900);
+camera.position.set(-45.90, 1.28, 1.10);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.075;
+controls.minDistance = 1.4;
+controls.maxDistance = 120;
+controls.maxPolarAngle = Math.PI * 0.58;   // 允许略带仰视的自由环视
+controls.target.set(-41.90, 1.62, 0.0);
+controls.update();
+
+/* ---------------- 天空背景 ---------------- */
+function skyTexture(){
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 256;
+  const g = c.getContext('2d').createLinearGradient(0,0,0,256);
+  g.addColorStop(0.00, '#070a10');
+  g.addColorStop(0.42, '#131a26');
+  g.addColorStop(0.72, '#2b3648');
+  g.addColorStop(1.00, '#4a5464');
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = g; ctx.fillRect(0,0,16,256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  return t;
+}
+scene.background = skyTexture();
+
+/* ---------------- 环境光照 (IBL) ---------------- */
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+scene.environment = envRT.texture;
+scene.environmentIntensity = 0.55;
+
+const hemi = new THREE.HemisphereLight(0x9fb4d8, 0x14171d, 0.55);
+scene.add(hemi);
+
+const key = new THREE.DirectionalLight(0xfff2dd, 2.6);
+key.position.set(-26, 46, 34);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.near = 1;
+key.shadow.camera.far = 160;
+key.shadow.camera.left = -46; key.shadow.camera.right = 46;
+key.shadow.camera.top = 70;   key.shadow.camera.bottom = -16;
+key.shadow.bias = -0.0006;
+key.shadow.normalBias = 0.035;
+scene.add(key);
+
+const rim = new THREE.DirectionalLight(0x86a8ff, 1.15);
+rim.position.set(24, 18, -28);
+scene.add(rim);
+
+const fill = new THREE.DirectionalLight(0xc9d6ff, 0.45);
+fill.position.set(20, 8, 30);
+scene.add(fill);
+
+const spot = new THREE.SpotLight(0xffe9c9, 26, 14, Math.PI*0.16, 0.55, 1.6);
+spot.position.set(-40.5, 5.4, 2.2);
+spot.target.position.set(-42.0, 1.0, 0.0);
+spot.castShadow = false;
+scene.add(spot); scene.add(spot.target);
+
+// 立面洗墙光，让西立面浮雕细节浮出来
+const wash = new THREE.SpotLight(0xfff2e0, 320, 60, Math.PI*0.28, 0.85, 1.1);
+wash.position.set(-58, 16, 22);
+wash.target.position.set(-28.0, 12.0, 0);
+scene.add(wash); scene.add(wash.target);
+
+/* ---------------- 地面 ---------------- */
+const groundMat = new THREE.MeshStandardMaterial({ color:0x0e1116, roughness:0.75, metalness:0.1 });
+const ground = new THREE.Mesh(new THREE.CircleGeometry(220, 96), groundMat);
+ground.rotation.x = -Math.PI/2;
+ground.position.y = -0.02;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// 教堂广场
+const plaza = new THREE.Mesh(
+  new THREE.CylinderGeometry(56, 56, 0.35, 128),
+  new THREE.MeshStandardMaterial({ color:0x2a2c2e, roughness:0.95, metalness:0.0 })
+);
+plaza.position.set(2, -0.18, 0);
+plaza.receiveShadow = true;
+scene.add(plaza);
+
+// 展示台
+const disc = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.12, 1.15, 0.05, 96),
+  new THREE.MeshStandardMaterial({ color:0x24272c, roughness:0.28, metalness:0.85 })
+);
+disc.position.set(-42.0, 0.02, 0.0);
+disc.receiveShadow = true; disc.castShadow = true;
+scene.add(disc);
+
+/* ---------------- 载入 ---------------- */
+if (MeshoptDecoder.useWorkers) MeshoptDecoder.useWorkers(0);   // CDN 页面 CSP 禁用 worker
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const lfill = document.getElementById('pfill');
+const ltxt  = document.getElementById('ltxt');
+const toastEl = document.getElementById('toast');
+let toastTimer;
+function toast(msg){
+  toastEl.textContent = msg; toastEl.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>toastEl.classList.remove('show'), 2200);
+}
+
+let cathedralLoaded = false, charLoaded = false;
+function progress(p){
+  lfill.style.width = Math.round(p*100) + '%';
+}
+function readyCheck(){
+  if (cathedralLoaded && charLoaded){
+    progress(1);
+    setTimeout(()=>{ document.getElementById('loader').classList.add('hide'); }, 260);
+    setTimeout(()=>{ document.getElementById('hint').style.opacity = 0; }, 5200);
+  }
+}
+
+/* 教堂 */
+loader.load('https://aka.doubaocdn.com/s/Z25eUrSadW',
+  gltf => {
+    const root = gltf.scene;
+    let tris = 0;
+    root.traverse(o=>{
+      if (o.isMesh){
+        o.castShadow = true; o.receiveShadow = true;
+        const g = o.geometry;
+        if (g.index) tris += g.index.count/3; else if (g.attributes.position) tris += g.attributes.position.count/3;
+        const m = o.material;
+        if (m){
+          m.envMapIntensity = 0.45;
+          m.side = THREE.DoubleSide;
+        }
+      }
+    });
+    scene.add(root);
+    document.getElementById('s-tri').textContent = Math.round(tris).toLocaleString();
+    cathedralLoaded = true; progress(0.45); readyCheck();
+  },
+  xhr => { if (xhr.total) progress(0.45 * xhr.loaded/xhr.total); },
+  err => { console.error(err); ltxt.textContent = '教堂模型载入失败'; }
+);
+
+/* 人物 */
+const CHAR_TARGET_HEIGHT = 1.78;
+let charRoot = null;
+window.__dbg = () => ({cam:camera.position.toArray().map(n=>+n.toFixed(2)), tgt:controls.target.toArray().map(n=>+n.toFixed(2)), char:charRoot?new THREE.Box3().setFromObject(charRoot).getSize(new THREE.Vector3()).toArray().map(n=>+n.toFixed(2)):null, charPos:charRoot?charRoot.position.toArray().map(n=>+n.toFixed(2)):null, chBox:charRoot?(()=>{const b=new THREE.Box3().setFromObject(charRoot);return [b.min.toArray().map(n=>+n.toFixed(2)),b.max.toArray().map(n=>+n.toFixed(2))];})():null});
+function placeChar(root){
+  const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
+  const k = CHAR_TARGET_HEIGHT / size.y;
+  root.scale.setScalar(k);
+  root.rotation.y = -Math.PI/2;   // 背向教堂西立面、面向相机
+  root.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(root);
+  const ctr = bb.getCenter(new THREE.Vector3());
+  // 用世界包围盒把「脚底中心」精确对齐到展台中心
+  root.position.set(-42.0 - ctr.x, 0.055 - bb.min.y, 0.0 - ctr.z);
+  window.__charBox = bb;
+  root.traverse(o=>{
+    if (o.isMesh){
+      o.castShadow = true; o.receiveShadow = true;
+      o.frustumCulled = false;
+      if (o.material){
+        o.material.envMapIntensity = 0.85;
+        if (o.material.map) o.material.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      }
+    }
+  });
+  return root;
+}
+function reportChar(root){
+  let tris = 0, tex = new Set();
+  root.traverse(o=>{
+    if (o.isMesh && o.geometry){
+      const g = o.geometry;
+      tris += g.index ? g.index.count/3 : (g.attributes.position ? g.attributes.position.count/3 : 0);
+      const m = o.material;
+      if (m) [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap].forEach(t=>{ if (t) tex.add(t.uuid); });
+    }
+  });
+  document.getElementById('s-ctri').textContent = Math.round(tris).toLocaleString();
+  document.getElementById('s-tex').textContent = tex.size + ' 张';
+}
+
+/* KTX2 优先、失败回退 WebP；并负责彻底释放上一份模型的显存 */
+function disposeObject(root){
+  if (!root) return;
+  const mats = new Set(), geos = new Set(), texs = new Set();
+  root.traverse(o=>{
+    if (o.isMesh || o.isSkinnedMesh){
+      if (o.geometry) geos.add(o.geometry);
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      ms.forEach(m=>{
+        if (!m) return;
+        mats.add(m);
+        ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','clearcoatMap','clearcoatNormalMap','clearcoatRoughnessMap','specularMap'].forEach(k=>{
+          if (m[k]) texs.add(m[k]);
+        });
+      });
+    }
+  });
+  texs.forEach(t=>t.dispose());
+  mats.forEach(m=>m.dispose());
+  geos.forEach(g=>g.dispose());
+}
+function loadModel(primary, fallback, onLoad, onProgress, onError){
+  if (!fallback) return loader.load(primary, onLoad, onProgress, onError);
+  loader.load(primary, onLoad, onProgress, err=>{
+    console.warn('载入失败，回退备用文件：', err);
+    loader.load(fallback, onLoad, onProgress, onError);
+  });
+}
+
+const CHAR_SETS = {
+  '1k': { a:'https://aka.doubaocdn.com/s/7BwELKwP7L', p:'https://aka.doubaocdn.com/s/J6CJAgVE8Z' },
+  '2k': { a:'https://aka.doubaocdn.com/s/7NyU2A9R7E', p:'https://aka.doubaocdn.com/s/drfBgIgSRS' }
+};
+let charTier = '1k', charPose = 'a', charBusy = false;
+
+function applyChar(gltf, onDone){
+  const next = placeChar(gltf.scene);
+  if (charRoot) { scene.remove(charRoot); disposeObject(charRoot); }
+  charRoot = next; scene.add(charRoot);
+  reportChar(charRoot);
+  if (onDone) onDone();
+}
+
+function loadChar(opts){
+  opts = opts || {};
+  if (charBusy) return;
+  charBusy = true;
+  // 先释放旧模型：移动端显存有限，两份模型同时驻留会把贴图挤爆（表现为人物全黑）
+  if (opts.clearFirst && charRoot){ scene.remove(charRoot); disposeObject(charRoot); charRoot = null; }
+  const set = CHAR_SETS[charTier];
+  const url = set[charPose];
+  loader.load(url,
+    gltf => { applyChar(gltf, opts.done); charBusy = false; },
+    opts.progress || undefined,
+    err => {
+      console.warn('载入失败，尝试回退', err);
+      if (set.fa && charPose==='a'){
+        loader.load(set.fa, g=>{ applyChar(g, opts.done); charBusy = false; }, undefined,
+          e2=>{ charBusy=false; opts.fail && opts.fail(e2); });
+      } else { charBusy = false; opts.fail && opts.fail(err); }
+    });
+}
+
+loadChar({
+  progress: xhr => { if (xhr.total) progress(0.45 + 0.55 * xhr.loaded/xhr.total); },
+  done: () => { charLoaded = true; progress(1); readyCheck(); },
+  fail: err => { console.error(err); ltxt.textContent = '人物模型载入失败'; }
+});
+
+/* ---------------- 视角 ---------------- */
+const presets = {
+  close: { pos:[-45.90, 1.28, 1.10], tgt:[-41.90, 1.62, 0.00] },
+  half:  { pos:[-47.60, 1.85, 1.10], tgt:[-42.00, 0.95, 0.00] },
+  wide:  { pos:[-104.0, 52.0, 116.0], tgt:[-6.0, 17.0, 4.0]   }
+};
+let anim = null;
+function goTo(name){
+  const p = presets[name]; if (!p) return;
+  anim = {
+    t:0,
+    fromP: camera.position.clone(), toP: new THREE.Vector3(...p.pos),
+    fromT: controls.target.clone(), toT: new THREE.Vector3(...p.tgt)
+  };
+  document.querySelectorAll('.bar button[data-view]').forEach(b=>b.classList.remove('on'));
+  const btn = document.querySelector(`.bar button[data-view="${name}"]`);
+  if (btn) btn.classList.add('on');
+}
+document.getElementById('b-close').dataset.view = 'close';
+document.getElementById('b-half').dataset.view  = 'half';
+document.getElementById('b-wide').dataset.view  = 'wide';
+[['b-close','close'],['b-half','half'],['b-wide','wide']].forEach(([id,name])=>{
+  document.getElementById(id).addEventListener('click', ()=>goTo(name));
+});
+goTo('close');
+
+/* ---------------- 画质 / 姿势切换 ---------------- */
+const bq = document.getElementById('b-q');
+bq.style.display='none';   // CDN 版不做 2K：无 worker 无法用 KTX2 压缩贴图，WebP 2K 在手机必爆显存
+const bp = document.getElementById('b-pose');
+
+function setBusy(b){
+  bq.disabled = b; bp.disabled = b;
+  if (b){ bq.style.opacity = 0.5; bp.style.opacity = 0.5; }
+  else { bq.style.opacity = 1; bp.style.opacity = 1; }
+}
+
+bq.addEventListener('click', ()=>{
+  if (charBusy) return;
+  const next = charTier === '1k' ? '2k' : '1k';
+  const label = next === '2k' ? '高清 2K' : '标准 1K';
+  bq.textContent = '载入中…'; setBusy(true);
+  toast(next === '2k' ? '正在载入 2K 贴图（约 11MB，显存占用约 56MB）' : '正在载入 1K 贴图');
+  charTier = next;
+  loadChar({
+    clearFirst: true,
+    progress: xhr => { if (xhr.total) bq.textContent = '载入 ' + Math.round(xhr.loaded/xhr.total*100) + '%'; },
+    done: () => {
+      bq.textContent = charTier === '2k' ? '标准 1K' : '高清 2K';
+      bq.classList.toggle('on', charTier === '2k');
+      setBusy(false); toast(charTier === '2k' ? '已切换为 2K 贴图' : '已切换为 1K 贴图');
+    },
+    fail: () => { charTier = charTier === '2k' ? '1k' : '2k'; bq.textContent = label; setBusy(false); toast('载入失败'); }
+  });
+});
+
+bp.addEventListener('click', ()=>{
+  if (charBusy) return;
+  const next = charPose === 'a' ? 'p' : 'a';
+  bp.textContent = '载入中…'; setBusy(true);
+  toast(next === 'p' ? '正在载入「叉腰」姿势' : '正在还原 A-pose');
+  charPose = next;
+  loadChar({
+    clearFirst: true,
+    progress: xhr => { if (xhr.total) bp.textContent = '载入 ' + Math.round(xhr.loaded/xhr.total*100) + '%'; },
+    done: () => {
+      bp.textContent = charPose === 'p' ? 'A-pose' : '换姿势';
+      bp.classList.toggle('on', charPose === 'p');
+      setBusy(false); toast(charPose === 'p' ? '已切换为「叉腰」姿势' : '已还原 A-pose');
+    },
+    fail: () => { charPose = charPose === 'p' ? 'a' : 'p'; bp.textContent = '换姿势'; setBusy(false); toast('姿势载入失败'); }
+  });
+});
+
+/* ---------------- 自动旋转 ---------------- */
+let autoOn = false;
+document.getElementById('b-auto').addEventListener('click', e=>{
+  autoOn = !autoOn;
+  controls.autoRotate = autoOn;
+  controls.autoRotateSpeed = 0.55;
+  e.currentTarget.classList.toggle('on', autoOn);
+});
+
+/* ---------------- 渲染循环 ---------------- */
+const clock = new THREE.Clock();
+function tick(){
+  requestAnimationFrame(tick);
+  const dt = clock.getDelta();
+  if (anim){
+    anim.t = Math.min(1, anim.t + dt * 1.5);
+    const e = 1 - Math.pow(1 - anim.t, 3);
+    camera.position.lerpVectors(anim.fromP, anim.toP, e);
+    controls.target.lerpVectors(anim.fromT, anim.toT, e);
+    if (anim.t >= 1) anim = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+tick();
+
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+renderer.domElement.addEventListener('pointerdown', ()=>{
+  document.getElementById('hint').style.opacity = 0;
+}, { once:true });
+</script>
+</body>
+</html>

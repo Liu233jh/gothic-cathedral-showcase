@@ -85,9 +85,6 @@
   <button id="b-half">半身</button>
   <button id="b-wide">全景</button>
   <div class="sep"></div>
-  <button id="b-q">高清 2K</button>
-  <button id="b-pose">换姿势</button>
-  <div class="sep"></div>
   <button id="b-auto">自动旋转</button>
 </div>
 
@@ -114,12 +111,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/meshopt_decoder.module.js';
-import { KTX2Loader } from 'three/addons/KTX2Loader.js';
 
 /* ---------------- 基础 ---------------- */
+const isMobile = Math.min(innerWidth, innerHeight) < 700;
 const app = document.getElementById('app');
 const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -147,12 +144,12 @@ controls.update();
 function skyTexture(){
   const c = document.createElement('canvas');
   c.width = 16; c.height = 256;
-  const g = c.getContext('2d').createLinearGradient(0,0,0,256);
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0,0,0,256);
   g.addColorStop(0.00, '#070a10');
   g.addColorStop(0.42, '#131a26');
   g.addColorStop(0.72, '#2b3648');
   g.addColorStop(1.00, '#4a5464');
-  const ctx = c.getContext('2d');
   ctx.fillStyle = g; ctx.fillRect(0,0,16,256);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -173,7 +170,7 @@ scene.add(hemi);
 const key = new THREE.DirectionalLight(0xfff2dd, 2.6);
 key.position.set(-26, 46, 34);
 key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048);
+key.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
 key.shadow.camera.near = 1;
 key.shadow.camera.far = 160;
 key.shadow.camera.left = -46; key.shadow.camera.right = 46;
@@ -190,9 +187,10 @@ const fill = new THREE.DirectionalLight(0xc9d6ff, 0.45);
 fill.position.set(20, 8, 30);
 scene.add(fill);
 
-const spot = new THREE.SpotLight(0xffe9c9, 26, 14, Math.PI*0.16, 0.55, 1.6);
-spot.position.set(-40.5, 5.4, 2.2);
-spot.target.position.set(-42.0, 1.0, 0.0);
+// 人物补光：抬高、拉远、降低强度，避免在额头/鼻梁打出硬高光块
+const spot = new THREE.SpotLight(0xffe9c9, 14, 18, Math.PI*0.22, 0.85, 1.4);
+spot.position.set(-40.2, 4.6, 3.4);
+spot.target.position.set(-42.0, 1.1, 0.0);
 spot.castShadow = false;
 scene.add(spot); scene.add(spot.target);
 
@@ -229,8 +227,7 @@ disc.receiveShadow = true; disc.castShadow = true;
 scene.add(disc);
 
 /* ---------------- 载入 ---------------- */
-const ktx2 = new KTX2Loader().setTranscoderPath('./libs/basis/').detectSupport(renderer);
-const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const lfill = document.getElementById('pfill');
 const ltxt  = document.getElementById('ltxt');
 const toastEl = document.getElementById('toast');
@@ -241,9 +238,7 @@ function toast(msg){
 }
 
 let cathedralLoaded = false, charLoaded = false;
-function progress(p){
-  lfill.style.width = Math.round(p*100) + '%';
-}
+function progress(p){ lfill.style.width = Math.round(Math.min(1,p)*100) + '%'; }
 function readyCheck(){
   if (cathedralLoaded && charLoaded){
     progress(1);
@@ -263,10 +258,7 @@ loader.load('./assets/cathedral_web.glb',
         const g = o.geometry;
         if (g.index) tris += g.index.count/3; else if (g.attributes.position) tris += g.attributes.position.count/3;
         const m = o.material;
-        if (m){
-          m.envMapIntensity = 0.45;
-          m.side = THREE.DoubleSide;
-        }
+        if (m){ m.envMapIntensity = 0.45; m.side = THREE.DoubleSide; }
       }
     });
     scene.add(root);
@@ -280,7 +272,21 @@ loader.load('./assets/cathedral_web.glb',
 /* 人物 */
 const CHAR_TARGET_HEIGHT = 1.78;
 let charRoot = null;
-window.__dbg = () => ({cam:camera.position.toArray().map(n=>+n.toFixed(2)), tgt:controls.target.toArray().map(n=>+n.toFixed(2)), char:charRoot?new THREE.Box3().setFromObject(charRoot).getSize(new THREE.Vector3()).toArray().map(n=>+n.toFixed(2)):null, charPos:charRoot?charRoot.position.toArray().map(n=>+n.toFixed(2)):null, chBox:charRoot?(()=>{const b=new THREE.Box3().setFromObject(charRoot);return [b.min.toArray().map(n=>+n.toFixed(2)),b.max.toArray().map(n=>+n.toFixed(2))];})():null});
+
+// 皮肤的 roughnessMap 在某些区域接近 0（镜面），环境板一反射就在额头形成白块；
+// 关掉这张图、给一个温和的恒定粗糙度，皮肤仍有油光但没有硬高光斑。
+function fixSkinGloss(mat){
+  const n = mat.name || '';
+  if (/^6_4-(head|skin)/.test(n)){
+    mat.roughnessMap = null;
+    mat.roughness = 0.62;
+    mat.envMapIntensity = 0.55;
+    mat.needsUpdate = true;
+  } else {
+    mat.envMapIntensity = 0.7;
+  }
+}
+
 function placeChar(root){
   const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
   const k = CHAR_TARGET_HEIGHT / size.y;
@@ -291,21 +297,21 @@ function placeChar(root){
   const ctr = bb.getCenter(new THREE.Vector3());
   // 用世界包围盒把「脚底中心」精确对齐到展台中心
   root.position.set(-42.0 - ctr.x, 0.055 - bb.min.y, 0.0 - ctr.z);
-  window.__charBox = bb;
   root.traverse(o=>{
     if (o.isMesh){
       o.castShadow = true; o.receiveShadow = true;
       o.frustumCulled = false;
       if (o.material){
-        o.material.envMapIntensity = 0.85;
+        fixSkinGloss(o.material);
         if (o.material.map) o.material.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
       }
     }
   });
   return root;
 }
+
 function reportChar(root){
-  let tris = 0, tex = new Set();
+  let tris = 0; const tex = new Set();
   root.traverse(o=>{
     if (o.isMesh && o.geometry){
       const g = o.geometry;
@@ -318,73 +324,16 @@ function reportChar(root){
   document.getElementById('s-tex').textContent = tex.size + ' 张';
 }
 
-/* KTX2 优先、失败回退 WebP；并负责彻底释放上一份模型的显存 */
-function disposeObject(root){
-  if (!root) return;
-  const mats = new Set(), geos = new Set(), texs = new Set();
-  root.traverse(o=>{
-    if (o.isMesh || o.isSkinnedMesh){
-      if (o.geometry) geos.add(o.geometry);
-      const ms = Array.isArray(o.material) ? o.material : [o.material];
-      ms.forEach(m=>{
-        if (!m) return;
-        mats.add(m);
-        ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','clearcoatMap','clearcoatNormalMap','clearcoatRoughnessMap','specularMap'].forEach(k=>{
-          if (m[k]) texs.add(m[k]);
-        });
-      });
-    }
-  });
-  texs.forEach(t=>t.dispose());
-  mats.forEach(m=>m.dispose());
-  geos.forEach(g=>g.dispose());
-}
-function loadModel(primary, fallback, onLoad, onProgress, onError){
-  loader.load(primary, onLoad, onProgress, err=>{
-    console.warn('KTX2 版本载入失败，回退 WebP：', err);
-    loader.load(fallback, onLoad, onProgress, onError);
-  });
-}
-
-const CHAR_SETS = {
-  '1k': { a:'./assets/ada_1k_ktx.glb',      p:'./assets/ada_1k_pose_ktx.glb', fa:'./assets/ada_1k.glb' },
-  '2k': { a:'./assets/ada_2k_ktx.glb',      p:'./assets/ada_2k_pose_ktx.glb', fa:null }
-};
-let charTier = '1k', charPose = 'a', charBusy = false;
-
-function applyChar(gltf, onDone){
-  const next = placeChar(gltf.scene);
-  if (charRoot) { scene.remove(charRoot); disposeObject(charRoot); }
-  charRoot = next; scene.add(charRoot);
-  reportChar(charRoot);
-  if (onDone) onDone();
-}
-
-function loadChar(opts){
-  opts = opts || {};
-  if (charBusy) return;
-  charBusy = true;
-  // 先释放旧模型：移动端显存有限，两份模型同时驻留会把贴图挤爆（表现为人物全黑）
-  if (opts.clearFirst && charRoot){ scene.remove(charRoot); disposeObject(charRoot); charRoot = null; }
-  const set = CHAR_SETS[charTier];
-  const url = set[charPose];
-  loader.load(url,
-    gltf => { applyChar(gltf, opts.done); charBusy = false; },
-    opts.progress || undefined,
-    err => {
-      console.warn('载入失败，尝试回退', err);
-      if (set.fa && charPose==='a'){
-        loader.load(set.fa, g=>{ applyChar(g, opts.done); charBusy = false; }, undefined,
-          e2=>{ charBusy=false; opts.fail && opts.fail(e2); });
-      } else { charBusy = false; opts.fail && opts.fail(err); }
-    });
-}
-
-loadChar({
-  progress: xhr => { if (xhr.total) progress(0.45 + 0.55 * xhr.loaded/xhr.total); },
-  done: () => { charLoaded = true; progress(1); readyCheck(); },
-  fail: err => { console.error(err); ltxt.textContent = '人物模型载入失败'; }
-});
+loader.load('./assets/ada_1k.glb',
+  gltf => {
+    charRoot = placeChar(gltf.scene);
+    scene.add(charRoot);
+    reportChar(charRoot);
+    charLoaded = true; progress(1); readyCheck();
+  },
+  xhr => { if (xhr.total) progress(0.45 + 0.55 * xhr.loaded/xhr.total); },
+  err => { console.error(err); ltxt.textContent = '人物模型载入失败'; }
+);
 
 /* ---------------- 视角 ---------------- */
 const presets = {
@@ -404,60 +353,12 @@ function goTo(name){
   const btn = document.querySelector(`.bar button[data-view="${name}"]`);
   if (btn) btn.classList.add('on');
 }
-document.getElementById('b-close').dataset.view = 'close';
-document.getElementById('b-half').dataset.view  = 'half';
-document.getElementById('b-wide').dataset.view  = 'wide';
 [['b-close','close'],['b-half','half'],['b-wide','wide']].forEach(([id,name])=>{
-  document.getElementById(id).addEventListener('click', ()=>goTo(name));
+  const el = document.getElementById(id);
+  el.dataset.view = name;
+  el.addEventListener('click', ()=>goTo(name));
 });
 goTo('close');
-
-/* ---------------- 画质 / 姿势切换 ---------------- */
-const bq = document.getElementById('b-q');
-const bp = document.getElementById('b-pose');
-
-function setBusy(b){
-  bq.disabled = b; bp.disabled = b;
-  if (b){ bq.style.opacity = 0.5; bp.style.opacity = 0.5; }
-  else { bq.style.opacity = 1; bp.style.opacity = 1; }
-}
-
-bq.addEventListener('click', ()=>{
-  if (charBusy) return;
-  const next = charTier === '1k' ? '2k' : '1k';
-  const label = next === '2k' ? '高清 2K' : '标准 1K';
-  bq.textContent = '载入中…'; setBusy(true);
-  toast(next === '2k' ? '正在载入 2K 贴图（约 11MB，显存占用约 56MB）' : '正在载入 1K 贴图');
-  charTier = next;
-  loadChar({
-    clearFirst: true,
-    progress: xhr => { if (xhr.total) bq.textContent = '载入 ' + Math.round(xhr.loaded/xhr.total*100) + '%'; },
-    done: () => {
-      bq.textContent = charTier === '2k' ? '标准 1K' : '高清 2K';
-      bq.classList.toggle('on', charTier === '2k');
-      setBusy(false); toast(charTier === '2k' ? '已切换为 2K 贴图' : '已切换为 1K 贴图');
-    },
-    fail: () => { charTier = charTier === '2k' ? '1k' : '2k'; bq.textContent = label; setBusy(false); toast('载入失败'); }
-  });
-});
-
-bp.addEventListener('click', ()=>{
-  if (charBusy) return;
-  const next = charPose === 'a' ? 'p' : 'a';
-  bp.textContent = '载入中…'; setBusy(true);
-  toast(next === 'p' ? '正在载入「叉腰」姿势' : '正在还原 A-pose');
-  charPose = next;
-  loadChar({
-    clearFirst: true,
-    progress: xhr => { if (xhr.total) bp.textContent = '载入 ' + Math.round(xhr.loaded/xhr.total*100) + '%'; },
-    done: () => {
-      bp.textContent = charPose === 'p' ? 'A-pose' : '换姿势';
-      bp.classList.toggle('on', charPose === 'p');
-      setBusy(false); toast(charPose === 'p' ? '已切换为「叉腰」姿势' : '已还原 A-pose');
-    },
-    fail: () => { charPose = charPose === 'p' ? 'a' : 'p'; bp.textContent = '换姿势'; setBusy(false); toast('姿势载入失败'); }
-  });
-});
 
 /* ---------------- 自动旋转 ---------------- */
 let autoOn = false;
@@ -493,6 +394,9 @@ addEventListener('resize', ()=>{
 renderer.domElement.addEventListener('pointerdown', ()=>{
   document.getElementById('hint').style.opacity = 0;
 }, { once:true });
+
+// 自检用（不影响画面）
+window.__dbg = () => ({cam:camera.position.toArray().map(n=>+n.toFixed(2)), tgt:controls.target.toArray().map(n=>+n.toFixed(2))});
 </script>
 </body>
 </html>
