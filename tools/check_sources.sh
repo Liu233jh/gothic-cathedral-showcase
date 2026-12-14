@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 资源体检：三条链路各自是否可用（只看前 1KB，不拉全量）
-PAGE_CDN=https://aka.doubaocdn.com/s/WH7qvN9mW2
+PAGE_CDN=https://aka.doubaocdn.com/s/EZKVVU7D2w
 check(){ printf '%-46s ' "$2"; code=$(curl -sL -m 20 -r 0-1023 -o /dev/null -w '%{http_code}' "$1"); echo "$code"; }
 echo "== 模型源 =="
 check https://aka.doubaocdn.com/s/KbXDLY8UVg "cathedral @ 豆包CDN"
