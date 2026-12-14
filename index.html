@@ -126,16 +126,16 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x0a0e15, 0.0045);
+scene.fog = new THREE.FogExp2(0x0a0e15, 0.0016);
 
-const camera = new THREE.PerspectiveCamera(34, innerWidth/innerHeight, 0.05, 900);
+const camera = new THREE.PerspectiveCamera(34, innerWidth/innerHeight, 0.1, 900);
 camera.position.set(-45.90, 1.28, 1.10);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.075;
 controls.minDistance = 1.4;
-controls.maxDistance = 120;
+controls.maxDistance = 400;
 controls.maxPolarAngle = Math.PI * 0.58;   // 允许略带仰视的自由环视
 controls.target.set(-41.90, 1.62, 0.0);
 controls.update();
@@ -337,17 +337,29 @@ loader.load('./assets/ada_1k.glb',
 
 /* ---------------- 视角 ---------------- */
 const presets = {
-  close: { pos:[-45.90, 1.28, 1.10], tgt:[-41.90, 1.62, 0.00] },
-  half:  { pos:[-47.60, 1.85, 1.10], tgt:[-42.00, 0.95, 0.00] },
-  wide:  { pos:[-104.0, 52.0, 116.0], tgt:[-6.0, 17.0, 4.0]   }
+  // center: 取景中心；fitW/fitH: 需要框进画面的世界尺寸；dir: 相机相对中心的朝向
+  close: { center:[-42.00, 1.50, 0.00], fitW:0.95, fitH:0.80, dir:[-0.90, 0.10, 0.42] },
+  half:  { center:[-42.00, 1.02, 0.00], fitW:1.50, fitH:2.00, dir:[-0.85, 0.24, 0.47] },
+  wide:  { center:[  8.00, 20.0, -3.00], fitW:72.0, fitH:58.0, dir:[-0.62, 0.20, 0.76] }
 };
+function fitDistance(p){
+  const vfov = camera.fov * Math.PI/180;
+  const hfov = 2*Math.atan(Math.tan(vfov/2) * camera.aspect);
+  const dH = (p.fitH/2) / Math.tan(vfov/2);
+  const dW = (p.fitW/2) / Math.tan(hfov/2);
+  return Math.max(dH, dW) * 1.04;
+}
 let anim = null;
+let curView = 'close';
 function goTo(name){
   const p = presets[name]; if (!p) return;
+  curView = name;
+  const c = new THREE.Vector3(...p.center);
+  const dir = new THREE.Vector3(...p.dir).normalize();
   anim = {
     t:0,
-    fromP: camera.position.clone(), toP: new THREE.Vector3(...p.pos),
-    fromT: controls.target.clone(), toT: new THREE.Vector3(...p.tgt)
+    fromP: camera.position.clone(), toP: c.clone().addScaledVector(dir, fitDistance(p)),
+    fromT: controls.target.clone(), toT: c
   };
   document.querySelectorAll('.bar button[data-view]').forEach(b=>b.classList.remove('on'));
   const btn = document.querySelector(`.bar button[data-view="${name}"]`);
@@ -390,6 +402,7 @@ addEventListener('resize', ()=>{
   camera.aspect = innerWidth/innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  goTo(curView);           // 换屏幕比例后重新套用当前取景
 });
 renderer.domElement.addEventListener('pointerdown', ()=>{
   document.getElementById('hint').style.opacity = 0;
@@ -397,6 +410,7 @@ renderer.domElement.addEventListener('pointerdown', ()=>{
 
 // 自检用（不影响画面）
 window.__dbg = () => ({cam:camera.position.toArray().map(n=>+n.toFixed(2)), tgt:controls.target.toArray().map(n=>+n.toFixed(2))});
+window.__dbgSet = (p,t) => { camera.position.set(p[0],p[1],p[2]); controls.target.set(t[0],t[1],t[2]); controls.update(); };
 </script>
 </body>
 </html>
